@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -83,6 +84,7 @@ import com.httpcall.lights.data.model.LinkType
 import com.httpcall.lights.ui.LinkTypeIcons
 import com.httpcall.lights.ui.MainViewModel
 import com.httpcall.lights.ui.dialogs.ItemEditorDialog
+import com.httpcall.lights.ui.dialogs.JsonImportDialog
 import com.httpcall.lights.ui.dialogs.LinkTypeEditorDialog
 import com.httpcall.lights.ui.theme.AmberBright
 import com.httpcall.lights.ui.theme.AmberGlow
@@ -107,6 +109,7 @@ fun MainScreen(viewModel: MainViewModel) {
     var showItemEditor by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<HttpLinkItem?>(null) }
     var deletingItem by remember { mutableStateOf<HttpLinkItem?>(null) }
+    var showJsonImport by remember { mutableStateOf(false) }
 
     var showTypeEditor by remember { mutableStateOf(false) }
     var editingType by remember { mutableStateOf<LinkType?>(null) }
@@ -149,6 +152,12 @@ fun MainScreen(viewModel: MainViewModel) {
                 },
                 actions = {
                     if (selectedTab == 0) {
+                        IconButton(onClick = { showJsonImport = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = "Importa da JSON"
+                            )
+                        }
                         IconButton(
                             onClick = { viewModel.refreshAllLights() },
                             enabled = !isRefreshingAll
@@ -243,7 +252,8 @@ fun MainScreen(viewModel: MainViewModel) {
                 onAddFirst = {
                     editingItem = null
                     showItemEditor = true
-                }
+                },
+                onImportJson = { showJsonImport = true }
             )
         } else {
             LinkTypesTab(
@@ -270,6 +280,22 @@ fun MainScreen(viewModel: MainViewModel) {
             onSave = { item ->
                 viewModel.saveItem(item)
                 showItemEditor = false
+            },
+            onImportMultiple = { items ->
+                viewModel.importItems(items)
+                showItemEditor = false
+            }
+        )
+    }
+
+    if (showJsonImport) {
+        JsonImportDialog(
+            linkTypes = snapshot.linkTypes,
+            defaultTypeId = selectedFilter ?: DEFAULT_LIGHTS_TYPE_ID,
+            onDismiss = { showJsonImport = false },
+            onImportItems = { items ->
+                viewModel.importItems(items)
+                showJsonImport = false
             }
         )
     }
@@ -345,7 +371,8 @@ private fun DevicesTab(
     onPinWidget: (HttpLinkItem) -> Unit,
     onEdit: (HttpLinkItem) -> Unit,
     onDelete: (HttpLinkItem) -> Unit,
-    onAddFirst: () -> Unit
+    onAddFirst: () -> Unit,
+    onImportJson: () -> Unit
 ) {
     Column(modifier = modifier) {
         // Filter chips by link type
@@ -377,7 +404,7 @@ private fun DevicesTab(
         }
 
         if (items.isEmpty()) {
-            EmptyDevicesState(onAddFirst = onAddFirst)
+            EmptyDevicesState(onAddFirst = onAddFirst, onImportJson = onImportJson)
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 92.dp),
@@ -723,7 +750,10 @@ private fun StatusChip(state: LightState, accentColor: Color) {
 }
 
 @Composable
-private fun EmptyDevicesState(onAddFirst: () -> Unit) {
+private fun EmptyDevicesState(
+    onAddFirst: () -> Unit,
+    onImportJson: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -753,7 +783,7 @@ private fun EmptyDevicesState(onAddFirst: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Aggiungi i link diretti Supla delle tue luci per controllarle dall'app e creare widget interruttore in tempo reale sulla Home.",
+            text = "Aggiungi i link diretti Supla delle tue luci oppure importa un file JSON per creare subito dispositivi e widget interruttore.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -765,6 +795,15 @@ private fun EmptyDevicesState(onAddFirst: () -> Unit) {
             Icon(Icons.Rounded.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Aggiungi prima luce")
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onImportJson,
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Rounded.FileUpload, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Importa file JSON")
         }
     }
 }

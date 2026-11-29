@@ -1,5 +1,8 @@
 package com.httpcall.lights.ui.dialogs
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -36,10 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.httpcall.lights.data.JsonImportParseResult
+import com.httpcall.lights.data.JsonLinkImporter
 import com.httpcall.lights.data.SuplaUrlHelper
 import com.httpcall.lights.data.model.CustomHttpAction
 import com.httpcall.lights.data.model.DEFAULT_LIGHTS_TYPE_ID
@@ -56,8 +63,10 @@ fun ItemEditorDialog(
     linkTypes: List<LinkType>,
     defaultTypeId: String = DEFAULT_LIGHTS_TYPE_ID,
     onDismiss: () -> Unit,
-    onSave: (HttpLinkItem) -> Unit
+    onSave: (HttpLinkItem) -> Unit,
+    onImportMultiple: ((List<HttpLinkItem>) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val isEditing = initialItem != null
     var name by remember { mutableStateOf(initialItem?.name.orEmpty()) }
     var selectedTypeId by remember {
@@ -77,6 +86,52 @@ fun ItemEditorDialog(
     var turnOffUrl by remember { mutableStateOf(initialItem?.turnOffUrl.orEmpty()) }
     var toggleUrl by remember { mutableStateOf(initialItem?.toggleUrl.orEmpty()) }
     var quickFillFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingBulkImport by remember { mutableStateOf<List<HttpLinkItem>?>(null) }
+
+    val jsonFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val content = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    .orEmpty()
+                when (val parsed = JsonLinkImporter.parse(content)) {
+                    is JsonImportParseResult.Success -> {
+                        if (parsed.drafts.size == 1) {
+                            val draft = parsed.drafts.first()
+                            if (name.isBlank() && !draft.name.isNullOrBlank()) {
+                                name = draft.name
+                            }
+                            if (draft.readUrl.isNotBlank()) readUrl = draft.readUrl
+                            if (draft.turnOnUrl.isNotBlank()) turnOnUrl = draft.turnOnUrl
+                            if (draft.turnOffUrl.isNotBlank()) turnOffUrl = draft.turnOffUrl
+                            if (draft.toggleUrl.isNotBlank()) toggleUrl = draft.toggleUrl
+                            pendingBulkImport = null
+                            quickFillFeedback = "Link caricati dal file JSON (${draft.configuredLinksCount} voci)."
+                        } else {
+                            pendingBulkImport = parsed.drafts.mapIndexed { idx, draft ->
+                                draft.toHttpLinkItem(
+                                    fallbackName = "Luce ${idx + 1}",
+                                    typeId = selectedTypeId,
+                                    httpMethod = httpMethod
+                                )
+                            }
+                            quickFillFeedback = "Trovati ${parsed.drafts.size} dispositivi nel file JSON."
+                        }
+                    }
+                    is JsonImportParseResult.Error -> {
+                        pendingBulkImport = null
+                        quickFillFeedback = parsed.message
+                    }
+                }
+            } catch (e: Exception) {
+                pendingBulkImport = null
+                quickFillFeedback = "Errore apertura file JSON: ${e.localizedMessage ?: "non leggibile"}"
+            }
+        }
+    }
 
     // Custom actions for generic link types
     val customActions = remember {
@@ -208,28 +263,50 @@ fun ItemEditorDialog(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                OutlinedButton(
-                                    onClick = {
-                                        val derived = SuplaUrlHelper.deriveLightLinks(suplaQuickInput)
-                                        if (derived != null) {
-                                            readUrl = derived.readUrl
-                                            turnOnUrl = derived.turnOnUrl
-                                            turnOffUrl = derived.turnOffUrl
-                                            toggleUrl = derived.toggleUrl
-                                            quickFillFeedback = "Tutti i 4 link Supla compilati!"
-                                            validationError = null
-                                        } else {
-                                            quickFillFeedback = "Inserisci un URL valido che inizi con http:// o https://"
-                                        }
-                                    },
-                                    modifier = Modifier.align(Alignment.End)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoFixHigh,
-                                        contentDescription = null
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Compila i 4 link")
+                                    OutlinedButton(
+                                        onClick = {
+                                            jsonFileLauncher.launch(
+                                                arrayOf("application/json", "text/plain", "*/*")
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FileOpen,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("File JSON")
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val derived = SuplaUrlHelper.deriveLightLinks(suplaQuickInput)
+                                            if (derived != null) {
+                                                readUrl = derived.readUrl
+                                                turnOnUrl = derived.turnOnUrl
+                                                turnOffUrl = derived.turnOffUrl
+                                                toggleUrl = derived.toggleUrl
+                                                pendingBulkImport = null
+                                                quickFillFeedback = "Tutti i 4 link Supla compilati!"
+                                                validationError = null
+                                            } else {
+                                                quickFillFeedback = "Inserisci un URL valido che inizi con http:// o https://"
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoFixHigh,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Auto Supla")
+                                    }
                                 }
                                 quickFillFeedback?.let { msg ->
                                     Text(
@@ -237,6 +314,16 @@ fun ItemEditorDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                                pendingBulkImport?.let { bulkList ->
+                                    if (onImportMultiple != null) {
+                                        Button(
+                                            onClick = { onImportMultiple(bulkList) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Importa tutti (${bulkList.size} dispositivi)")
+                                        }
+                                    }
                                 }
                             }
                         }

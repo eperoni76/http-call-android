@@ -144,6 +144,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun importItems(items: List<HttpLinkItem>) {
+        if (items.isEmpty()) return
+        val existingByName = repository.currentSnapshot().items
+            .associateBy { it.name.trim().lowercase() to it.typeId }
+
+        var created = 0
+        var updated = 0
+        items.forEach { incoming ->
+            val key = incoming.name.trim().lowercase() to incoming.typeId
+            val existing = existingByName[key]
+            if (existing != null) {
+                repository.upsertItem(
+                    incoming.copy(
+                        id = existing.id,
+                        lastKnownState = existing.lastKnownState,
+                        lastStatusMessage = existing.lastStatusMessage,
+                        lastUpdatedEpochMs = existing.lastUpdatedEpochMs
+                    )
+                )
+                updated++
+            } else {
+                repository.upsertItem(incoming)
+                created++
+            }
+        }
+
+        LightSwitchWidgetProvider.updateAllWidgets(app)
+        refreshAllLights()
+
+        val msg = when {
+            created > 0 && updated > 0 -> "Importati $created nuovi, $updated aggiornati"
+            created == 1 -> "1 dispositivo importato da JSON"
+            created > 1 -> "$created dispositivi importati da JSON"
+            updated == 1 -> "1 dispositivo aggiornato da JSON"
+            else -> "$updated dispositivi aggiornati da JSON"
+        }
+        showMessage(msg)
+    }
+
     fun deleteItem(itemId: String) {
         repository.deleteItem(itemId)
         LightSwitchWidgetProvider.updateAllWidgets(app)
