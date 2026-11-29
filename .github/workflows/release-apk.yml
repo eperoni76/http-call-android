@@ -88,7 +88,7 @@ jobs:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.keystore"
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "${{ runner.temp }}/release.keystore"
             echo "keystore_file=${{ runner.temp }}/release.keystore" >> "$GITHUB_OUTPUT"
             echo "signed_with=release" >> "$GITHUB_OUTPUT"
           else
