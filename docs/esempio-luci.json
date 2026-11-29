@@ -5,5 +5,103 @@
     "turn-on": "https://svr133.supla.org/direct/346/yAnjdNvSAMf/turn-on",
     "turn-off": "https://svr133.supla.org/direct/346/yAnjdNvSAMf/turn-off",
     "toggle": "https://svr133.supla.org/direct/346/yAnjdNvSAMf/toggle"
+  },
+  {
+    "name": "Comodino Lele",
+    "read": "https://svr133.supla.org/direct/352/ZWXfEZV_SuTjoc/read",
+    "turn-on": "https://svr133.supla.org/direct/352/ZWXfEZV_SuTjoc/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/352/ZWXfEZV_SuTjoc/turn-off",
+    "toggle": "https://svr133.supla.org/direct/352/ZWXfEZV_SuTjoc/toggle"
+  },
+  {
+    "name": "Camera Matrimoniale",
+    "read": "https://svr133.supla.org/direct/353/LbTVoa9wqZSwam/read",
+    "turn-on": "https://svr133.supla.org/direct/353/LbTVoa9wqZSwam/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/353/LbTVoa9wqZSwam/turn-off",
+    "toggle": "https://svr133.supla.org/direct/353/LbTVoa9wqZSwam/toggle"
+  },
+  {
+    "name": "Cameretta",
+    "read": "https://svr133.supla.org/direct/354/5noxmKjpLFd/read",
+    "turn-on": "https://svr133.supla.org/direct/354/5noxmKjpLFd/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/354/5noxmKjpLFd/turn-off",
+    "toggle": "https://svr133.supla.org/direct/354/5noxmKjpLFd/toggle"
+  },
+  {
+    "name": "Bagno Piano 1",
+    "read": "https://svr133.supla.org/direct/355/UsevxYv9RFNG7/read",
+    "turn-on": "https://svr133.supla.org/direct/355/UsevxYv9RFNG7/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/355/UsevxYv9RFNG7/turn-off",
+    "toggle": "https://svr133.supla.org/direct/355/UsevxYv9RFNG7/toggle"
+  },
+  {
+    "name": "Scale Piano 1",
+    "read": "https://svr133.supla.org/direct/351/EUhVwUGSyZ/read",
+    "turn-on": "https://svr133.supla.org/direct/351/EUhVwUGSyZ/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/351/EUhVwUGSyZ/turn-off",
+    "toggle": "https://svr133.supla.org/direct/351/EUhVwUGSyZ/toggle"
+  },
+  {
+    "name": "Salotto",
+    "read": "https://svr133.supla.org/direct/358/WyqVmo_oWwJiFb/read",
+    "turn-on": "https://svr133.supla.org/direct/358/WyqVmo_oWwJiFb/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/358/WyqVmo_oWwJiFb/turn-off",
+    "toggle": "https://svr133.supla.org/direct/358/WyqVmo_oWwJiFb/toggle"
+  },
+  {
+    "name": "Cucina",
+    "read": "https://svr133.supla.org/direct/356/FC9ywoTF2AfsHpQh/read",
+    "turn-on": "https://svr133.supla.org/direct/356/FC9ywoTF2AfsHpQh/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/356/FC9ywoTF2AfsHpQh/turn-off",
+    "toggle": "https://svr133.supla.org/direct/356/FC9ywoTF2AfsHpQh/toggle"
+  },
+  {
+    "name": "Luci Salone",
+    "read": "https://svr133.supla.org/direct/357/WTnr8WNqJCuXvypR/read",
+    "turn-on": "https://svr133.supla.org/direct/357/WTnr8WNqJCuXvypR/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/357/WTnr8WNqJCuXvypR/turn-off",
+    "toggle": "https://svr133.supla.org/direct/357/WTnr8WNqJCuXvypR/toggle"
+  },
+  {
+    "name": "Bagno Piano 0",
+    "read": "https://svr133.supla.org/direct/350/jwETX3Cfc6/read",
+    "turn-on": "https://svr133.supla.org/direct/350/jwETX3Cfc6/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/350/jwETX3Cfc6/turn-off",
+    "toggle": "https://svr133.supla.org/direct/350/jwETX3Cfc6/toggle"
+  },
+  {
+    "name": "Mansarda",
+    "read": "https://svr133.supla.org/direct/349/mTpS8NYME4/read",
+    "turn-on": "https://svr133.supla.org/direct/349/mTpS8NYME4/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/349/mTpS8NYME4/turn-off",
+    "toggle": "https://svr133.supla.org/direct/349/mTpS8NYME4/toggle"
+  },
+  {
+    "name": "Scala Mansarda",
+    "read": "https://svr133.supla.org/direct/347/nceivLcPwbb/read",
+    "turn-on": "https://svr133.supla.org/direct/347/nceivLcPwbb/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/347/nceivLcPwbb/turn-off",
+    "toggle": "https://svr133.supla.org/direct/347/nceivLcPwbb/toggle"
+  },
+  {
+    "name": "Bagno Mansarda",
+    "read": "https://svr133.supla.org/direct/348/yfUojHJSi3Ti/read",
+    "turn-on": "https://svr133.supla.org/direct/348/yfUojHJSi3Ti/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/348/yfUojHJSi3Ti/turn-off",
+    "toggle": "https://svr133.supla.org/direct/348/yfUojHJSi3Ti/toggle"
+  },
+  {
+    "name": "Specchio Piano 0",
+    "read": "https://svr133.supla.org/direct/359/GoHKyHr3wyJjke/read",
+    "turn-on": "https://svr133.supla.org/direct/359/GoHKyHr3wyJjke/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/359/GoHKyHr3wyJjke/turn-off",
+    "toggle": "https://svr133.supla.org/direct/359/GoHKyHr3wyJjke/toggle"
+  },
+  {
+    "name": "Specchio Piano 1",
+    "read": "https://svr133.supla.org/direct/360/oXzJ63GqZxuT/read",
+    "turn-on": "https://svr133.supla.org/direct/360/oXzJ63GqZxuT/turn-on",
+    "turn-off": "https://svr133.supla.org/direct/360/oXzJ63GqZxuT/turn-off",
+    "toggle": "https://svr133.supla.org/direct/360/oXzJ63GqZxuT/toggle"
   }
 ]
