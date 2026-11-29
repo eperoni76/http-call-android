@@ -7,6 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import com.httpcall.lights.HttpCallLightsApp
 import com.httpcall.lights.MainActivity
@@ -21,6 +24,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class LightSwitchWidgetProvider : AppWidgetProvider() {
+
+    private enum class WidgetSize(val layoutResId: Int) {
+        COMPACT_1X1(R.layout.widget_light_switch),
+        WIDE_2X1(R.layout.widget_light_switch_wide),
+        LARGE_2X2(R.layout.widget_light_switch_large)
+    }
 
     override fun onUpdate(
         context: Context,
@@ -48,12 +57,38 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                         repo.updateItemState(item.id, readRes.state, readRes.message)
                     }
                     val updatedItem = repo.getItemById(item.id)
-                    renderWidget(context, appWidgetManager, widgetId, updatedItem, isLoading = false)
+                    renderWidget(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = widgetId,
+                        item = updatedItem,
+                        isLoading = false,
+                        partialUpdate = true
+                    )
                 }
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val item = getRepository(context).getItemForWidget(appWidgetId)
+        // Full update because resizing may switch between 1x1, 2x1, and 2x2 layouts
+        renderWidget(
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetId = appWidgetId,
+            item = item,
+            isLoading = false,
+            partialUpdate = false
+        )
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -71,7 +106,15 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     AppWidgetManager.INVALID_APPWIDGET_ID
                 )
                 if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    handleToggleAction(context, widgetId)
+                    val explicitChecked = if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        intent.hasExtra(RemoteViews.EXTRA_CHECKED)
+                    ) {
+                        intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, false)
+                    } else {
+                        null
+                    }
+                    handleToggleAction(context, widgetId, explicitChecked)
                 }
             }
             ACTION_REFRESH_LIGHT -> {
@@ -93,32 +136,65 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     val repo = getRepository(context)
                     repo.bindWidget(widgetId, itemId)
                     val appWidgetManager = AppWidgetManager.getInstance(context)
-                    renderWidget(context, appWidgetManager, widgetId, repo.getItemById(itemId), isLoading = false)
+                    renderWidget(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = widgetId,
+                        item = repo.getItemById(itemId),
+                        isLoading = false,
+                        partialUpdate = false
+                    )
                     handleRefreshAction(context, widgetId)
                 }
             }
         }
     }
 
-    private fun handleToggleAction(context: Context, widgetId: Int) {
+    private fun handleToggleAction(
+        context: Context,
+        widgetId: Int,
+        explicitChecked: Boolean?
+    ) {
         val repo = getRepository(context)
         val client = getHttpClient(context)
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val item = repo.getItemForWidget(widgetId) ?: return
 
-        // Immediate tactile feedback
+        val desiredOn: Boolean? = explicitChecked ?: when (item.lastKnownState) {
+            LightState.ON -> false
+            LightState.OFF -> true
+            LightState.UNKNOWN, LightState.OFFLINE -> null
+        }
+        val optimisticOn = desiredOn ?: (item.lastKnownState != LightState.ON)
+
+        // Immediate tactile & animated feedback via partial update (preserves Switch slide animation)
         val linkedIds = repo.getWidgetIdsForItem(item.id).ifEmpty { listOf(widgetId) }
         linkedIds.forEach { id ->
-            renderWidget(context, appWidgetManager, id, item, isLoading = true)
+            renderWidget(
+                context = context,
+                appWidgetManager = appWidgetManager,
+                appWidgetId = id,
+                item = item,
+                isLoading = true,
+                optimisticOn = optimisticOn,
+                partialUpdate = true
+            )
         }
 
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
-                val result = client.switchLight(item, desiredOn = null)
+                val result = client.switchLight(item, desiredOn = desiredOn)
                 val updated = repo.updateItemState(item.id, result.state, result.message)
                 linkedIds.forEach { id ->
-                    renderWidget(context, appWidgetManager, id, updated, isLoading = false)
+                    renderWidget(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = id,
+                        item = updated,
+                        isLoading = false,
+                        partialUpdate = true
+                    )
                 }
             } finally {
                 pendingResult.finish()
@@ -134,7 +210,14 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
 
         val linkedIds = repo.getWidgetIdsForItem(item.id).ifEmpty { listOf(widgetId) }
         linkedIds.forEach { id ->
-            renderWidget(context, appWidgetManager, id, item, isLoading = true)
+            renderWidget(
+                context = context,
+                appWidgetManager = appWidgetManager,
+                appWidgetId = id,
+                item = item,
+                isLoading = true,
+                partialUpdate = true
+            )
         }
 
         val pendingResult = goAsync()
@@ -143,7 +226,14 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                 val result = client.readLightState(item.readUrl, item.httpMethod)
                 val updated = repo.updateItemState(item.id, result.state, result.message)
                 linkedIds.forEach { id ->
-                    renderWidget(context, appWidgetManager, id, updated, isLoading = false)
+                    renderWidget(
+                        context = context,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = id,
+                        item = updated,
+                        isLoading = false,
+                        partialUpdate = true
+                    )
                 }
             } finally {
                 pendingResult.finish()
@@ -159,13 +249,34 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        private fun resolveWidgetSize(
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int
+        ): WidgetSize {
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 60)
+            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 60)
+            return when {
+                minWidth >= 115 && minHeight >= 105 -> WidgetSize.LARGE_2X2
+                minWidth >= 115 -> WidgetSize.WIDE_2X1
+                else -> WidgetSize.COMPACT_1X1
+            }
+        }
+
         fun updateWidgetsForItem(context: Context, itemId: String, isLoading: Boolean = false) {
             val repo = getRepository(context)
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val item = repo.getItemById(itemId)
             val widgetIds = repo.getWidgetIdsForItem(itemId)
             for (widgetId in widgetIds) {
-                renderWidget(context, appWidgetManager, widgetId, item, isLoading = isLoading)
+                renderWidget(
+                    context = context,
+                    appWidgetManager = appWidgetManager,
+                    appWidgetId = widgetId,
+                    item = item,
+                    isLoading = isLoading,
+                    partialUpdate = true
+                )
             }
         }
 
@@ -176,7 +287,14 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
             val widgetIds = appWidgetManager.getAppWidgetIds(component)
             for (widgetId in widgetIds) {
                 val item = repo.getItemForWidget(widgetId)
-                renderWidget(context, appWidgetManager, widgetId, item, isLoading = false)
+                renderWidget(
+                    context = context,
+                    appWidgetManager = appWidgetManager,
+                    appWidgetId = widgetId,
+                    item = item,
+                    isLoading = false,
+                    partialUpdate = false
+                )
             }
         }
 
@@ -185,20 +303,32 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
             item: HttpLinkItem?,
-            isLoading: Boolean
+            isLoading: Boolean,
+            optimisticOn: Boolean? = null,
+            partialUpdate: Boolean = false
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_light_switch)
+            val size = resolveWidgetSize(appWidgetManager, appWidgetId)
+            val views = RemoteViews(context.packageName, size.layoutResId)
 
             if (item == null) {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_off)
-                views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                views.setViewVisibility(R.id.widget_bulb_icon, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_progress, View.GONE)
                 views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
-                views.setTextViewText(R.id.widget_status_badge, "NON CONFIG.")
-                views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
-                views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
-                views.setTextViewText(R.id.widget_title, "Tocca per configurare")
+                bindSwitchVisual(views, isOn = false)
+                views.setTextViewText(R.id.widget_title, "Configura")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#CBD5E1"))
-                views.setTextViewText(R.id.widget_subtitle, "Apri app")
+
+                if (size == WidgetSize.WIDE_2X1) {
+                    views.setTextViewText(R.id.widget_subtitle, "Tocca per aprire")
+                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
+                }
+                if (size == WidgetSize.LARGE_2X2) {
+                    views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                    views.setTextViewText(R.id.widget_status_badge, "NON CONFIG.")
+                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
+                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
+                }
 
                 val openAppIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -216,74 +346,114 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
 
             views.setTextViewText(R.id.widget_title, item.name)
 
+            val isOn = optimisticOn ?: (item.lastKnownState == LightState.ON)
+            bindSwitchVisual(views, isOn = isOn)
+
             when {
                 isLoading -> {
-                    views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_loading)
-                    views.setImageViewResource(
-                        R.id.widget_bulb_halo,
-                        if (item.lastKnownState == LightState.ON) R.drawable.bg_bulb_halo_on else R.drawable.bg_bulb_halo_off
-                    )
-                    views.setImageViewResource(
-                        R.id.widget_bulb_icon,
-                        if (item.lastKnownState == LightState.ON) R.drawable.ic_bulb_on else R.drawable.ic_bulb_off
-                    )
-                    views.setTextViewText(R.id.widget_status_badge, "AGGIORNO...")
-                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
-                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#90CAF9"))
+                    val bgRes = when (optimisticOn) {
+                        true -> R.drawable.bg_widget_light_on
+                        false -> R.drawable.bg_widget_light_off
+                        null -> R.drawable.bg_widget_light_loading
+                    }
+                    views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
+                    views.setViewVisibility(R.id.widget_bulb_icon, View.GONE)
+                    views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
-                    views.setTextViewText(R.id.widget_subtitle, "Invio comando...")
-                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#90CAF9"))
+
+                    if (size == WidgetSize.WIDE_2X1) {
+                        views.setTextViewText(R.id.widget_subtitle, "Invio...")
+                        views.setTextColor(R.id.widget_subtitle, Color.parseColor("#90CAF9"))
+                    }
+                    if (size == WidgetSize.LARGE_2X2) {
+                        views.setImageViewResource(
+                            R.id.widget_bulb_halo,
+                            if (isOn) R.drawable.bg_bulb_halo_on else R.drawable.bg_bulb_halo_off
+                        )
+                        views.setTextViewText(R.id.widget_status_badge, "AGGIORNO...")
+                        views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
+                        views.setTextColor(R.id.widget_status_badge, Color.parseColor("#90CAF9"))
+                    }
                 }
 
                 item.lastKnownState == LightState.ON -> {
                     views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_on)
-                    views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_on)
+                    views.setViewVisibility(R.id.widget_bulb_icon, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_progress, View.GONE)
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_on)
-                    views.setTextViewText(R.id.widget_status_badge, "● ACCESA")
-                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_on)
-                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#FFD54F"))
                     views.setTextColor(R.id.widget_title, Color.parseColor("#FFFDF5"))
-                    views.setTextViewText(R.id.widget_subtitle, "Tocca per spegnere")
-                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#FFCA28"))
+
+                    if (size == WidgetSize.WIDE_2X1) {
+                        views.setTextViewText(R.id.widget_subtitle, "● ACCESA")
+                        views.setTextColor(R.id.widget_subtitle, Color.parseColor("#FFD54F"))
+                    }
+                    if (size == WidgetSize.LARGE_2X2) {
+                        views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_on)
+                        views.setTextViewText(R.id.widget_status_badge, "● ACCESA")
+                        views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_on)
+                        views.setTextColor(R.id.widget_status_badge, Color.parseColor("#FFD54F"))
+                    }
                 }
 
                 item.lastKnownState == LightState.OFF -> {
                     views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_off)
-                    views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                    views.setViewVisibility(R.id.widget_bulb_icon, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_progress, View.GONE)
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
-                    views.setTextViewText(R.id.widget_status_badge, "○ SPENTA")
-                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
-                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
                     views.setTextColor(R.id.widget_title, Color.parseColor("#E2E8F0"))
-                    views.setTextViewText(R.id.widget_subtitle, "Tocca per accendere")
-                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#7D8AA3"))
+
+                    if (size == WidgetSize.WIDE_2X1) {
+                        views.setTextViewText(R.id.widget_subtitle, "○ SPENTA")
+                        views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
+                    }
+                    if (size == WidgetSize.LARGE_2X2) {
+                        views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                        views.setTextViewText(R.id.widget_status_badge, "○ SPENTA")
+                        views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
+                        views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
+                    }
                 }
 
                 item.lastKnownState == LightState.OFFLINE -> {
                     views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_offline)
-                    views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                    views.setViewVisibility(R.id.widget_bulb_icon, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_progress, View.GONE)
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
-                    views.setTextViewText(R.id.widget_status_badge, "OFFLINE")
-                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
-                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#EF9A9A"))
-                    views.setTextColor(R.id.widget_title, Color.parseColor("#F1F5F9"))
-                    views.setTextViewText(R.id.widget_subtitle, "Tocca per riprovare")
-                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#EF9A9A"))
+                    views.setTextColor(R.id.widget_title, Color.parseColor("#FFCDD2"))
+
+                    if (size == WidgetSize.WIDE_2X1) {
+                        views.setTextViewText(R.id.widget_subtitle, "OFFLINE")
+                        views.setTextColor(R.id.widget_subtitle, Color.parseColor("#EF9A9A"))
+                    }
+                    if (size == WidgetSize.LARGE_2X2) {
+                        views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                        views.setTextViewText(R.id.widget_status_badge, "OFFLINE")
+                        views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
+                        views.setTextColor(R.id.widget_status_badge, Color.parseColor("#EF9A9A"))
+                    }
                 }
 
                 else -> {
                     views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.bg_widget_light_off)
-                    views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                    views.setViewVisibility(R.id.widget_bulb_icon, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_progress, View.GONE)
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
-                    views.setTextViewText(R.id.widget_status_badge, "STATO N/D")
-                    views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
-                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
                     views.setTextColor(R.id.widget_title, Color.parseColor("#E2E8F0"))
-                    views.setTextViewText(R.id.widget_subtitle, "Tocca per commutare")
-                    views.setTextColor(R.id.widget_subtitle, Color.parseColor("#7D8AA3"))
+
+                    if (size == WidgetSize.WIDE_2X1) {
+                        views.setTextViewText(R.id.widget_subtitle, "STATO N/D")
+                        views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
+                    }
+                    if (size == WidgetSize.LARGE_2X2) {
+                        views.setImageViewResource(R.id.widget_bulb_halo, R.drawable.bg_bulb_halo_off)
+                        views.setTextViewText(R.id.widget_status_badge, "STATO N/D")
+                        views.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.bg_status_pill_off)
+                        views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9AA6BC"))
+                    }
                 }
             }
 
+            // Clicking anywhere on the tile toggles the light
             val toggleIntent = Intent(context, LightSwitchWidgetProvider::class.java).apply {
                 action = ACTION_TOGGLE_LIGHT
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -296,19 +466,51 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, togglePending)
 
-            val refreshIntent = Intent(context, LightSwitchWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH_LIGHT
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            // On Android 12+, tapping the Switch itself plays the native slide animation immediately
+            // and fires ACTION_TOGGLE_LIGHT with RemoteViews.EXTRA_CHECKED populated.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val switchPending = PendingIntent.getBroadcast(
+                    context,
+                    appWidgetId * 10 + 3,
+                    toggleIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                )
+                views.setOnCheckedChangeResponse(
+                    R.id.widget_switch,
+                    RemoteViews.RemoteResponse.fromPendingIntent(switchPending)
+                )
             }
-            val refreshPending = PendingIntent.getBroadcast(
-                context,
-                appWidgetId * 10 + 2,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_refresh_button, refreshPending)
 
-            appWidgetManager.updateAppWidget(appWidgetId, views)
+            if (size == WidgetSize.LARGE_2X2) {
+                val refreshIntent = Intent(context, LightSwitchWidgetProvider::class.java).apply {
+                    action = ACTION_REFRESH_LIGHT
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                }
+                val refreshPending = PendingIntent.getBroadcast(
+                    context,
+                    appWidgetId * 10 + 2,
+                    refreshIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_refresh_button, refreshPending)
+            }
+
+            if (partialUpdate) {
+                appWidgetManager.partiallyUpdateAppWidget(appWidgetId, views)
+            } else {
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
+        }
+
+        private fun bindSwitchVisual(views: RemoteViews, isOn: Boolean) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setCompoundButtonChecked(R.id.widget_switch, isOn)
+            } else {
+                views.setImageViewResource(
+                    R.id.widget_switch_fallback,
+                    if (isOn) R.drawable.switch_fallback_on else R.drawable.switch_fallback_off
+                )
+            }
         }
 
         private fun getRepository(context: Context): LocalStorageRepository {

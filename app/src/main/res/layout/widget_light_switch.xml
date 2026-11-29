@@ -1,94 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ultra-compact 1x1 light switch tile (API 26-30 fallback) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_light_off"
+    android:gravity="center"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="5dp">
 
-    <!-- Top bar: Live status pill + manual refresh icon -->
-    <RelativeLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-
-        <TextView
-            android:id="@+id/widget_status_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
-            android:background="@drawable/bg_status_pill_off"
-            android:includeFontPadding="false"
-            android:paddingStart="8dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="3dp"
-            android:text="SPENTA"
-            android:textColor="#9AA6BC"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <ImageButton
-            android:id="@+id/widget_refresh_button"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
-            android:background="@drawable/bg_refresh_btn"
-            android:contentDescription="Aggiorna stato"
-            android:padding="5dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_widget_refresh" />
-    </RelativeLayout>
-
-    <!-- Centerpiece: Tactile Lightbulb Switch -->
+    <!-- Top: Glowing bulb icon / animated spinner while loading -->
     <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center">
-
-        <ImageView
-            android:id="@+id/widget_bulb_halo"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:layout_gravity="center"
-            android:contentDescription="@null"
-            android:src="@drawable/bg_bulb_halo_off" />
+        android:layout_width="20dp"
+        android:layout_height="20dp">
 
         <ImageView
             android:id="@+id/widget_bulb_icon"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:layout_gravity="center"
-            android:contentDescription="Interruttore lampadina"
+            android:contentDescription="Stato luce"
             android:src="@drawable/ic_bulb_off" />
+
+        <ProgressBar
+            android:id="@+id/widget_progress"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            android:indeterminateTint="#64B5F6"
+            android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Footer: Device name + action hint -->
+    <!-- Middle: Tactile switch graphic -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/widget_switch_fallback"
+            android:layout_width="44dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:contentDescription="Interruttore luce"
+            android:scaleType="fitCenter"
+            android:src="@drawable/switch_fallback_off" />
+    </FrameLayout>
+
+    <!-- Bottom: Compact device name -->
     <TextView
         android:id="@+id/widget_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:gravity="center_horizontal"
-        android:maxLines="2"
-        android:text="Luce"
-        android:textColor="#F1F5F9"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/widget_subtitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:gravity="center_horizontal"
+        android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="Tocca per accendere"
-        android:textColor="#8A96AD"
-        android:textSize="10sp" />
+        android:text="Luce"
+        android:textColor="#E2E8F0"
+        android:textSize="10sp"
+        android:textStyle="bold" />
 
 </LinearLayout>
