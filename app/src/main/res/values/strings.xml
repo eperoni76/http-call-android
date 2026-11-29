@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">HttpCall Lights</string>
+    <string name="widget_light_name">Interruttore Luce</string>
+    <string name="widget_light_description">Interruttore lampadina in tempo reale per accendere e spegnere le tue luci Supla</string>
+</resources>
