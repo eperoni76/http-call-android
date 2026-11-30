@@ -176,6 +176,7 @@ class LightWidgetConfigActivity : ComponentActivity() {
 
     private fun selectItemAndFinish(app: HttpCallLightsApp, item: HttpLinkItem) {
         app.repository.bindWidget(appWidgetId, item.id)
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(this)
         val appWidgetManager = AppWidgetManager.getInstance(this)
         LightSwitchWidgetProvider.renderWidget(
             context = this,

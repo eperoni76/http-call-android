@@ -31,13 +31,23 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
         LARGE_2X2(R.layout.widget_light_switch_large)
     }
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        LightWidgetSyncWorker.schedulePeriodicSync(context)
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        LightWidgetSyncCoordinator.stopActiveSync()
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
         val repo = getRepository(context)
-        val client = getHttpClient(context)
 
         // Immediately paint cached state so widget never looks blank
         for (widgetId in appWidgetIds) {
@@ -45,27 +55,17 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
             renderWidget(context, appWidgetManager, widgetId, item, isLoading = false)
         }
 
-        // Refresh live state from /read in the background
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
+
+        // Refresh live state from /read in parallel in the background
         val pendingResult = goAsync()
         widgetScope.launch {
             try {
-                val refreshedItems = mutableSetOf<String>()
-                for (widgetId in appWidgetIds) {
-                    val item = repo.getItemForWidget(widgetId) ?: continue
-                    if (item.readUrl.isNotBlank() && refreshedItems.add(item.id)) {
-                        val readRes = client.readLightState(item.readUrl, item.httpMethod)
-                        repo.updateItemState(item.id, readRes.state, readRes.message)
-                    }
-                    val updatedItem = repo.getItemById(item.id)
-                    renderWidget(
-                        context = context,
-                        appWidgetManager = appWidgetManager,
-                        appWidgetId = widgetId,
-                        item = updatedItem,
-                        isLoading = false,
-                        partialUpdate = true
-                    )
-                }
+                LightWidgetSyncCoordinator.refreshAllBoundWidgets(
+                    context = context,
+                    force = true,
+                    forceRender = true
+                )
             } finally {
                 pendingResult.finish()
             }
@@ -145,6 +145,25 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                         partialUpdate = false
                     )
                     handleRefreshAction(context, widgetId)
+                    LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
+                }
+            }
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                LightWidgetSyncWorker.schedulePeriodicSync(context)
+                LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
+                val pendingResult = goAsync()
+                widgetScope.launch {
+                    try {
+                        updateAllWidgets(context)
+                        LightWidgetSyncCoordinator.refreshAllBoundWidgets(
+                            context = context,
+                            force = true,
+                            forceRender = true
+                        )
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
         }
@@ -182,6 +201,8 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
         }
 
         val pendingResult = goAsync()
+        LightWidgetSyncCoordinator.beginToggle(item.id)
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
         widgetScope.launch {
             try {
                 val result = client.switchLight(item, desiredOn = desiredOn)
@@ -197,6 +218,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     )
                 }
             } finally {
+                LightWidgetSyncCoordinator.endToggle(item.id)
                 pendingResult.finish()
             }
         }
