@@ -57,10 +57,11 @@
         android:ellipsize="end"
         android:gravity="center_horizontal"
         android:includeFontPadding="false"
-        android:maxLines="1"
+        android:lineSpacingMultiplier="0.95"
+        android:maxLines="2"
         android:text="Luce"
         android:textColor="#E2E8F0"
-        android:textSize="10sp"
+        android:textSize="9.5sp"
         android:textStyle="bold" />
 
 </LinearLayout>

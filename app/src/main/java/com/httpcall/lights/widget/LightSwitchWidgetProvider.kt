@@ -25,9 +25,13 @@ import kotlinx.coroutines.launch
 
 class LightSwitchWidgetProvider : AppWidgetProvider() {
 
-    private enum class WidgetSize(val layoutResId: Int) {
+    private enum class WidgetSize(
+        val layoutResId: Int,
+        val hasSubtitle: Boolean = false
+    ) {
         COMPACT_1X1(R.layout.widget_light_switch),
-        WIDE_2X1(R.layout.widget_light_switch_wide),
+        COMPACT_WIDE_2X1(R.layout.widget_light_switch_compact_wide, hasSubtitle = true),
+        WIDE_4X1(R.layout.widget_light_switch_wide, hasSubtitle = true),
         LARGE_2X2(R.layout.widget_light_switch_large)
     }
 
@@ -40,6 +44,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         LightWidgetSyncCoordinator.stopActiveSync()
+        LightWidgetSyncCoordinator.cancelPollAlarm(context)
     }
 
     override fun onUpdate(
@@ -94,6 +99,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         getRepository(context).unbindWidgets(appWidgetIds)
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -146,6 +152,16 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     )
                     handleRefreshAction(context, widgetId)
                     LightWidgetSyncCoordinator.ensureActiveSyncRunning(context)
+                }
+            }
+            ACTION_POLL_LIGHTS -> {
+                val pendingResult = goAsync()
+                widgetScope.launch {
+                    try {
+                        LightWidgetSyncCoordinator.handlePollAlarm(context)
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
             Intent.ACTION_BOOT_COMPLETED,
@@ -267,6 +283,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE_LIGHT = "com.httpcall.lights.widget.ACTION_TOGGLE_LIGHT"
         const val ACTION_REFRESH_LIGHT = "com.httpcall.lights.widget.ACTION_REFRESH_LIGHT"
         const val ACTION_PINNED_CALLBACK = "com.httpcall.lights.widget.ACTION_PINNED_CALLBACK"
+        const val ACTION_POLL_LIGHTS = "com.httpcall.lights.widget.ACTION_POLL_LIGHTS"
         const val EXTRA_ITEM_ID = "extra_item_id"
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -276,16 +293,23 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ): WidgetSize {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 60)
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140)
             val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 60)
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight)
             return when {
-                minWidth >= 115 && minHeight >= 105 -> WidgetSize.LARGE_2X2
-                minWidth >= 115 -> WidgetSize.WIDE_2X1
+                minWidth >= 110 && (minHeight >= 105 || maxHeight >= 125) -> WidgetSize.LARGE_2X2
+                minWidth >= 230 -> WidgetSize.WIDE_4X1
+                minWidth >= 110 -> WidgetSize.COMPACT_WIDE_2X1
                 else -> WidgetSize.COMPACT_1X1
             }
         }
 
-        fun updateWidgetsForItem(context: Context, itemId: String, isLoading: Boolean = false) {
+        fun updateWidgetsForItem(
+            context: Context,
+            itemId: String,
+            isLoading: Boolean = false,
+            partialUpdate: Boolean = true
+        ) {
             val repo = getRepository(context)
             val appWidgetManager = AppWidgetManager.getInstance(context)
             val item = repo.getItemById(itemId)
@@ -297,7 +321,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     appWidgetId = widgetId,
                     item = item,
                     isLoading = isLoading,
-                    partialUpdate = true
+                    partialUpdate = partialUpdate
                 )
             }
         }
@@ -341,7 +365,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_title, "Configura")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#CBD5E1"))
 
-                if (size == WidgetSize.WIDE_2X1) {
+                if (size.hasSubtitle) {
                     views.setTextViewText(R.id.widget_subtitle, "Tocca per aprire")
                     views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
                 }
@@ -383,7 +407,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#FFFFFF"))
 
-                    if (size == WidgetSize.WIDE_2X1) {
+                    if (size.hasSubtitle) {
                         views.setTextViewText(R.id.widget_subtitle, "Invio...")
                         views.setTextColor(R.id.widget_subtitle, Color.parseColor("#90CAF9"))
                     }
@@ -405,7 +429,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_on)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#FFFDF5"))
 
-                    if (size == WidgetSize.WIDE_2X1) {
+                    if (size.hasSubtitle) {
                         views.setTextViewText(R.id.widget_subtitle, "● ACCESA")
                         views.setTextColor(R.id.widget_subtitle, Color.parseColor("#FFD54F"))
                     }
@@ -424,7 +448,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#E2E8F0"))
 
-                    if (size == WidgetSize.WIDE_2X1) {
+                    if (size.hasSubtitle) {
                         views.setTextViewText(R.id.widget_subtitle, "○ SPENTA")
                         views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
                     }
@@ -443,7 +467,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#FFCDD2"))
 
-                    if (size == WidgetSize.WIDE_2X1) {
+                    if (size.hasSubtitle) {
                         views.setTextViewText(R.id.widget_subtitle, "OFFLINE")
                         views.setTextColor(R.id.widget_subtitle, Color.parseColor("#EF9A9A"))
                     }
@@ -462,7 +486,7 @@ class LightSwitchWidgetProvider : AppWidgetProvider() {
                     views.setImageViewResource(R.id.widget_bulb_icon, R.drawable.ic_bulb_off)
                     views.setTextColor(R.id.widget_title, Color.parseColor("#E2E8F0"))
 
-                    if (size == WidgetSize.WIDE_2X1) {
+                    if (size.hasSubtitle) {
                         views.setTextViewText(R.id.widget_subtitle, "STATO N/D")
                         views.setTextColor(R.id.widget_subtitle, Color.parseColor("#8A96AD"))
                     }

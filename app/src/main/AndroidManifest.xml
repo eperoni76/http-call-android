@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <application
         android:name=".HttpCallLightsApp"
@@ -45,6 +49,7 @@
                 <action android:name="com.httpcall.lights.widget.ACTION_TOGGLE_LIGHT" />
                 <action android:name="com.httpcall.lights.widget.ACTION_REFRESH_LIGHT" />
                 <action android:name="com.httpcall.lights.widget.ACTION_PINNED_CALLBACK" />
+                <action android:name="com.httpcall.lights.widget.ACTION_POLL_LIGHTS" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

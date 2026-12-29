@@ -8,6 +8,7 @@ import androidx.activity.viewModels
 import com.httpcall.lights.ui.MainViewModel
 import com.httpcall.lights.ui.screens.MainScreen
 import com.httpcall.lights.ui.theme.HttpCallLightsTheme
+import com.httpcall.lights.widget.LightWidgetSyncCoordinator
 
 class MainActivity : ComponentActivity() {
 
@@ -27,5 +28,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Sync live states whenever the user returns to the app, pushing updates to widgets too
         viewModel.refreshAllLights()
+        LightWidgetSyncCoordinator.ensureActiveSyncRunning(this)
     }
 }

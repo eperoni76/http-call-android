@@ -1,6 +1,8 @@
 package com.httpcall.lights.widget
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -9,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.httpcall.lights.HttpCallLightsApp
 import com.httpcall.lights.data.model.LightState
@@ -33,16 +37,23 @@ import java.util.concurrent.atomic.AtomicLong
  * Keeps Home Screen light widgets synchronized automatically with external changes
  * (for example, lights switched from physical wall switches):
  *
- * 1. Immediate parallel refresh on screen wake / unlock (ACTION_SCREEN_ON / ACTION_USER_PRESENT).
- * 2. Lightweight 15s polling loop ONLY while the screen is interactive and widgets exist
- *    (automatically paused on ACTION_SCREEN_OFF so battery usage when idle is zero).
- * 3. Immediate refresh when network connectivity becomes available.
- * 4. Backed by WorkManager periodic sync (every 15 min) to recover after OS process kills.
+ * 1. Non-wakeup AlarmManager (ELAPSED_REALTIME) self-rescheduling poll every 15s while
+ *    the screen is ON. Because it delivers an explicit broadcast to the manifest-declared
+ *    LightSwitchWidgetProvider, Android unfreezes the cached process on Android 12–16
+ *    (solving the Cached Apps Freezer issue that suspends in-process coroutines).
+ *    While the screen is OFF, ELAPSED_REALTIME never wakes the CPU (zero battery drain),
+ *    and any overdue alarm fires immediately as soon as the user wakes the phone.
+ * 2. Fast-path dynamic receiver for ACTION_SCREEN_ON / ACTION_USER_PRESENT / ACTION_SCREEN_OFF
+ *    and network availability when the process is already awake.
+ * 3. Backed by WorkManager periodic sync (every 15 min) as a safety net to re-arm alarms
+ *    after OEM process kills or reboot.
  */
 object LightWidgetSyncCoordinator {
 
     private const val SCREEN_ON_POLL_INTERVAL_MS = 15_000L
+    private const val SCREEN_OFF_STANDBY_INTERVAL_MS = 60_000L
     private const val MIN_SYNC_GAP_MS = 4_000L
+    private const val POLL_ALARM_REQUEST_CODE = 44_109
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val observersRegistered = AtomicBoolean(false)
@@ -66,10 +77,16 @@ object LightWidgetSyncCoordinator {
                         if (hasPlacedWidgets(appContext)) {
                             triggerImmediateSync(appContext, force = false)
                             startActivePolling(appContext)
+                            scheduleNextPollAlarm(appContext, SCREEN_ON_POLL_INTERVAL_MS)
                         }
                     }
                     Intent.ACTION_SCREEN_OFF -> {
                         stopActiveSync()
+                        if (hasPlacedWidgets(appContext)) {
+                            // Non-wakeup standby alarm: will not wake the sleeping CPU,
+                            // but fires right away the next time the user turns on the screen.
+                            scheduleNextPollAlarm(appContext, SCREEN_OFF_STANDBY_INTERVAL_MS)
+                        }
                     }
                 }
             }
@@ -97,6 +114,7 @@ object LightWidgetSyncCoordinator {
                             if (hasPlacedWidgets(appContext) && isScreenInteractive(appContext)) {
                                 triggerImmediateSync(appContext, force = false)
                                 startActivePolling(appContext)
+                                scheduleNextPollAlarm(appContext, SCREEN_ON_POLL_INTERVAL_MS)
                             }
                         }
                     }
@@ -119,10 +137,18 @@ object LightWidgetSyncCoordinator {
 
     fun ensureActiveSyncRunning(context: Context) {
         val appContext = context.applicationContext
-        if (hasPlacedWidgets(appContext) && isScreenInteractive(appContext)) {
+        if (!hasPlacedWidgets(appContext)) {
+            stopActiveSync()
+            cancelPollAlarm(appContext)
+            return
+        }
+
+        if (isScreenInteractive(appContext)) {
             startActivePolling(appContext)
+            scheduleNextPollAlarm(appContext, SCREEN_ON_POLL_INTERVAL_MS)
         } else {
             stopActiveSync()
+            scheduleNextPollAlarm(appContext, SCREEN_OFF_STANDBY_INTERVAL_MS)
         }
     }
 
@@ -130,6 +156,77 @@ object LightWidgetSyncCoordinator {
         synchronized(pollLock) {
             activePollJob?.cancel()
             activePollJob = null
+        }
+    }
+
+    fun scheduleNextPollAlarm(
+        context: Context,
+        delayMs: Long = SCREEN_ON_POLL_INTERVAL_MS
+    ) {
+        val appContext = context.applicationContext
+        if (!hasPlacedWidgets(appContext)) {
+            cancelPollAlarm(appContext)
+            return
+        }
+
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pendingIntent = buildPollAlarmPendingIntent(appContext)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs
+
+        try {
+            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                alarmManager.canScheduleExactAlarms()
+            if (canExact) {
+                alarmManager.setExact(
+                    AlarmManager.ELAPSED_REALTIME,
+                    triggerAt,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME,
+                    triggerAt,
+                    pendingIntent
+                )
+            }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME,
+                triggerAt,
+                pendingIntent
+            )
+        } catch (_: Exception) {
+            // Ignore unexpected OEM alarm manager failures
+        }
+    }
+
+    fun cancelPollAlarm(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        alarmManager.cancel(buildPollAlarmPendingIntent(appContext))
+    }
+
+    /**
+     * Invoked from LightSwitchWidgetProvider.onReceive (inside goAsync) when the
+     * AlarmManager poll tick fires and unfreezes the app process.
+     */
+    suspend fun handlePollAlarm(context: Context) {
+        val appContext = context.applicationContext
+        if (!hasPlacedWidgets(appContext)) {
+            stopActiveSync()
+            cancelPollAlarm(appContext)
+            return
+        }
+
+        if (isScreenInteractive(appContext)) {
+            // Schedule next tick BEFORE doing network I/O so even if the call times out,
+            // the polling chain is never broken.
+            scheduleNextPollAlarm(appContext, SCREEN_ON_POLL_INTERVAL_MS)
+            refreshAllBoundWidgets(appContext, force = true, forceRender = false)
+            startActivePolling(appContext)
+        } else {
+            stopActiveSync()
+            scheduleNextPollAlarm(appContext, SCREEN_OFF_STANDBY_INTERVAL_MS)
         }
     }
 
@@ -149,6 +246,7 @@ object LightWidgetSyncCoordinator {
         val placedIds = getPlacedWidgetIds(appContext)
         if (placedIds.isEmpty()) {
             stopActiveSync()
+            cancelPollAlarm(appContext)
             return
         }
 
@@ -194,7 +292,12 @@ object LightWidgetSyncCoordinator {
                             repo.updateItemState(item.id, readRes.state, readRes.message)
                         }
                         if (stateChanged || forceRender || item.lastKnownState == LightState.UNKNOWN) {
-                            LightSwitchWidgetProvider.updateWidgetsForItem(appContext, item.id)
+                            LightSwitchWidgetProvider.updateWidgetsForItem(
+                                context = appContext,
+                                itemId = item.id,
+                                isLoading = false,
+                                partialUpdate = false
+                            )
                         }
                     }
                 }.awaitAll()
@@ -219,6 +322,18 @@ object LightWidgetSyncCoordinator {
                 }
             }
         }
+    }
+
+    private fun buildPollAlarmPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, LightSwitchWidgetProvider::class.java).apply {
+            action = LightSwitchWidgetProvider.ACTION_POLL_LIGHTS
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            POLL_ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun getPlacedWidgetIds(context: Context): IntArray {
